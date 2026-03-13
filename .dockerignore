@@ -1,0 +1,11 @@
+node_modules
+frontend/node_modules
+dist
+build
+.git
+.gitignore
+npm-debug.log*
+.env.local
+.env
+backend/__pycache__
+*.pyc

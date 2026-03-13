@@ -1,0 +1,64 @@
+# SprintHR - DB + API + Web. Run: docker-compose up --build
+# MySQL data persists in volume mysql_data. Do not use "docker-compose down -v" if you want to keep data.
+# Volume mounts below let you edit code on your machine and see changes without restarting (frontend: HMR, backend: auto-reload).
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: sprinthr-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: sprinthr
+      MYSQL_USER: sprinthr_user
+      MYSQL_PASSWORD: sprinthr_pass
+    volumes:
+      - mysql_data:/var/lib/mysql   # persistent; data survives container restart
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    container_name: sprinthr-api
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      API_PORT: 4000
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_USER: sprinthr_user
+      MYSQL_PASSWORD: sprinthr_pass
+      MYSQL_DATABASE: sprinthr
+      FLASK_DEBUG: "1"
+    ports:
+      - "4000:4000"
+    volumes:
+      - ./backend:/app/backend
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+    container_name: sprinthr-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "3000:3000"
+    environment:
+      VITE_API_BASE_URL: http://localhost:4000
+      VITE_PROXY_TARGET: http://api:4000
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+
+volumes:
+  mysql_data:   # persistent DB storage; keep data across restarts (avoid: docker-compose down -v)
