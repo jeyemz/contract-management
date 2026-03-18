@@ -158,14 +158,14 @@ def _is_legacy_contract_body(html):
     return False
 
 
-def _build_new_contract_body(employee_name, position, start_date, end_date, salary_cents, currency="USD"):
+def _build_new_contract_body(employee_name, position, start_date, end_date, salary_cents, currency="PHP"):
     """Build the new professional Employee Contract HTML (same structure as frontend)."""
     emp = _escape_html(employee_name or "—")
     pos = _escape_html(position or "—")
     start_fmt = _format_date_display(start_date)
     end_fmt = _format_date_display(end_date)
     if salary_cents is not None and isinstance(salary_cents, (int, float)) and salary_cents >= 0:
-        salary_str = f"{currency or 'USD'} {int(salary_cents) / 100:,.2f}"
+        salary_str = f"{currency or 'PHP'} {int(salary_cents) / 100:,.2f}"
         salary_esc = _escape_html(salary_str)
     else:
         salary_esc = "—"
@@ -188,7 +188,7 @@ def _build_new_contract_body(employee_name, position, start_date, end_date, sala
         "<p>The Employee will perform all essential job functions related to the role. The Employer may assign other duties within a reasonable scope.</p>",
         "<p></p>",
         "<p><strong>3. Compensation</strong></p>",
-        f"<p><strong>Annual Salary:</strong> {salary_esc}</p>",
+        f"<p><strong>Annual Salary (Philippine Pesos - PHP):</strong> {salary_esc}</p>",
         "<p>The Employee will receive compensation according to the company's payroll schedule and will be subject to standard employment deductions.</p>",
         "<p></p>",
         "<p><strong>4. Benefits</strong></p>",
@@ -224,7 +224,7 @@ def _migrate_all_contracts_to_new_format():
                 start_date=row.get("start_date"),
                 end_date=row.get("end_date"),
                 salary_cents=row.get("salary_cents"),
-                currency=row.get("currency") or "USD",
+                currency=row.get("currency") or "PHP",
             )
             with get_db() as (conn, cur):
                 cur.execute("UPDATE contracts SET body_text = %s WHERE id = %s", (new_body, row["id"]))
@@ -314,8 +314,9 @@ def _parse_terms_from_body_html(html: str):
         if parsed:
             out["end_date"] = parsed
 
-    # Annual Salary: capture the currency + numeric amount (e.g. "USD 120,666.63") even if more text follows
-    m = re.search(r"Annual Salary:\s*([A-Za-z$ ]*[\d][\d,\.]*)", text, re.IGNORECASE)
+    # Annual Salary: capture the currency + numeric amount (e.g. "PHP 120,666.63") even if more text follows.
+    # Supports labels like "Annual Salary:" or "Annual Salary (Philippine Pesos - PHP):"
+    m = re.search(r"Annual Salary[^:]*:\s*([A-Za-z₱$ ]*[\d][\d,\.]*)", text, re.IGNORECASE)
     if m:
         raw = m.group(1).strip()
         if raw and raw != "—":
@@ -329,7 +330,7 @@ def _parse_terms_from_body_html(html: str):
     return out
 
 
-def _update_body_text_with_terms(body_text: str, salary_cents, end_date, position, currency: str = "USD") -> str:
+def _update_body_text_with_terms(body_text: str, salary_cents, end_date, position, currency: str = "PHP") -> str:
     """Replace Salary, End Date, Position in body_text HTML (labels and narrative) with new values. Returns updated HTML."""
     if not (body_text or "").strip():
         return body_text or ""
@@ -339,9 +340,10 @@ def _update_body_text_with_terms(body_text: str, salary_cents, end_date, positio
     formatted_salary = None
     if isinstance(salary_cents, (int, float)) and salary_cents >= 0:
         formatted_salary = f"{currency} {int(salary_cents) / 100:,.2f}"
+        # Normalize the salary paragraph to have a bold label and updated amount, keeping the PHP wording.
         out = re.sub(
-            r"(<p[^>]*>)\s*(?:<strong>)?\s*Annual Salary:\s*(?:</strong>)?\s*[^<]*(</p>)",
-            r"\1<strong>Annual Salary:</strong> " + formatted_salary + r"\2",
+            r"(<p[^>]*>)\s*(?:<strong>)?\s*Annual Salary[^:]*:\s*(?:</strong>)?\s*[^<]*(</p>)",
+            r"\1<strong>Annual Salary (Philippine Pesos - PHP):</strong> " + formatted_salary + r"\2",
             out,
             flags=re.IGNORECASE,
         )
@@ -543,7 +545,7 @@ def external_employees_import():
             start_date = (contract_obj.get("start_date") or "").strip()
             end_date = (contract_obj.get("end_date") or "").strip()
             salary_cents = contract_obj.get("salary_cents")
-            currency = (contract_obj.get("currency") or "USD").strip().upper()[:3]
+            currency = (contract_obj.get("currency") or "PHP").strip().upper()[:3]
 
             # Basic validation similar to create_employee_with_contract
             if not isinstance(salary_cents, (int, float)) or salary_cents < 0:
@@ -754,7 +756,7 @@ def create_employee_with_contract():
         start_date = (data.get("start_date") or "").strip()
         end_date = (data.get("end_date") or "").strip()
         salary_cents = data.get("salary_cents")
-        currency = (data.get("currency") or "USD").strip().upper()[:3]
+        currency = (data.get("currency") or "PHP").strip().upper()[:3]
 
         # Basic validation
         if not full_name or not email:
@@ -898,19 +900,7 @@ def contract_pdf(id):
             return "Contract not found", 404
         contract_row = rows[0]
         version_num = contract_row["current_version_number"] or 1
-        # Serve uploaded file from local disk if it exists (admin replaced document manually)
-        pdf_file = _contract_pdf_path(id, version_num)
-        if pdf_file.is_file():
-            with open(pdf_file, "rb") as f:
-                pdf_bytes = f.read()
-            # Best-effort: mirror this PDF to R2 for archival storage
-            _upload_pdf_to_r2(id, version_num, pdf_bytes)
-            end_val = contract_row.get("end_date")
-            contract_year = end_val.year if hasattr(end_val, "year") else int(str(end_val or "")[:4] or datetime.now().year)
-            return Response(pdf_bytes, mimetype="application/pdf", headers={
-                "Content-Disposition": f'inline; filename="{id}-{contract_year}.pdf"',
-            })
-        # Otherwise generate PDF from DB (signatures, terms, etc.)
+        # Always generate PDF from DB (signatures, terms, etc.) so updated signatory/employee data is reflected.
         viewer_email = (request.args.get("email") or "").strip().lower()
         with get_db() as (conn, cur):
             try:
@@ -943,6 +933,7 @@ def contract_pdf(id):
         contract = dict(rows[0])
         if "body_text" not in contract:
             contract["body_text"] = None
+        # Ensure Signatory 1 & 2 (CEO/President) exist for this contract before building PDF, so the first view is already correct.
         signatories = []
         try:
             with get_db() as (conn, cur2):
@@ -952,33 +943,96 @@ def contract_pdf(id):
                 )
                 ver_rows = cur2.fetchall()
             version_id = ver_rows[0]["id"] if ver_rows else None
+            # If no signatories yet, create the default CEO/President signatories for this contract
+            with get_db() as (conn, cur2):
+                cur2.execute("SELECT id FROM signatories WHERE contract_id = %s", (id,))
+                existing = cur2.fetchall()
+            if not existing:
+                # Reuse the same default-creation logic as recipients/email-signatories
+                with get_db() as (conn, cur2):
+                    cur2.execute("SELECT id, full_name, email, position FROM users WHERE email IN (%s,%s)", ("suariojohnrodmhar52@gmail.com", "randomexg@gmail.com"))
+                    rows = cur2.fetchall()
+                defaults = {r["email"]: r for r in rows}
+                signatory_users = [
+                    defaults.get("suariojohnrodmhar52@gmail.com"),
+                    defaults.get("randomexg@gmail.com"),
+                ]
+                with get_db() as (conn, cur2):
+                    if signatory_users[0] is None:
+                        cur2.execute(
+                            "INSERT IGNORE INTO users (id, email, full_name, role, employee_code, position, status) VALUES (%s, %s, %s, 'signatory', NULL, %s, 'active')",
+                            (_DEFAULT_SIGNATORY_1_ID, "suariojohnrodmhar52@gmail.com", "John Suario", "CEO"),
+                        )
+                    if signatory_users[1] is None:
+                        cur2.execute(
+                            "INSERT IGNORE INTO users (id, email, full_name, role, employee_code, position, status) VALUES (%s, %s, %s, 'signatory', NULL, %s, 'active')",
+                            (_DEFAULT_SIGNATORY_2_ID, "randomexg@gmail.com", "Rod Mhar", "President"),
+                        )
+                    conn.commit()
+                with get_db() as (conn, cur2):
+                    cur2.execute("SELECT id, full_name, email, position FROM users WHERE email IN (%s,%s)", ("suariojohnrodmhar52@gmail.com", "randomexg@gmail.com"))
+                    rows = cur2.fetchall()
+                by_email = {r["email"]: r for r in rows}
+                ordered_defaults = [
+                    by_email.get("suariojohnrodmhar52@gmail.com"),
+                    by_email.get("randomexg@gmail.com"),
+                ]
+                for i, su in enumerate([u for u in ordered_defaults if u is not None]):
+                    signatory_id = str(uuid.uuid4())
+                    with get_db() as (conn, cur2):
+                        cur2.execute(
+                            "INSERT INTO signatories (id, contract_id, user_id, order_index, status) VALUES (%s, %s, %s, %s, %s)",
+                            (signatory_id, id, su["id"], i + 1, "pending"),
+                        )
+                        if version_id:
+                            slot_id = str(uuid.uuid4())
+                            cur2.execute(
+                                "INSERT INTO signature_slots (id, contract_version_id, signatory_id, page_number, x, y, width, height, label) VALUES (%s, %s, %s, 1, 100, 100, 200, 60, %s)",
+                                (slot_id, version_id, signatory_id, f"Signatory {i + 1}"),
+                            )
+                        conn.commit()
+            # Now read signatories for this contract/version. Avoid duplicate-slot rows by
+            # fetching signatories once and signatures separately into a dict.
             if version_id:
                 with get_db() as (conn, cur3):
-                    cur3.execute("""
+                    cur3.execute(
+                        """
                         SELECT s.id AS signatory_id, s.order_index, s.status AS signatory_status,
-                            u.full_name AS signatory_name, u.email AS signatory_email,
-                            sig.signature_data
+                            u.full_name AS signatory_name,
+                            u.email AS signatory_email,
+                            u.position AS signatory_position
                         FROM signatories s
                         JOIN users u ON u.id = s.user_id
-                        LEFT JOIN signature_slots ss ON ss.signatory_id = s.id AND ss.contract_version_id = %s
-                        LEFT JOIN signatures sig ON sig.signature_slot_id = ss.id
                         WHERE s.contract_id = %s
                         ORDER BY s.order_index
-                    """, (version_id, id))
+                        """,
+                        (id,),
+                    )
                     sig_rows = cur3.fetchall()
                     signatories = [dict(r) for r in sig_rows]
+                signatures_by_signatory = {}
+                with get_db() as (conn, cur3):
+                    cur3.execute(
+                        """
+                        SELECT ss.signatory_id, sig.signature_data, sig.signed_at
+                        FROM signature_slots ss
+                        LEFT JOIN signatures sig ON sig.signature_slot_id = ss.id
+                        WHERE ss.contract_version_id = %s
+                        """,
+                        (version_id,),
+                    )
+                    rows = cur3.fetchall()
+                for r in rows:
+                    if not r.get("signature_data"):
+                        continue
+                    sid = r.get("signatory_id")
+                    prev = signatures_by_signatory.get(sid)
+                    if not prev or (r.get("signed_at") and prev.get("signed_at") and r["signed_at"] > prev["signed_at"]) or (r.get("signed_at") and not prev.get("signed_at")):
+                        signatures_by_signatory[sid] = {"signature_data": r.get("signature_data"), "signed_at": r.get("signed_at")}
+                for s in signatories:
+                    s["signature_data"] = (signatures_by_signatory.get(s["signatory_id"]) or {}).get("signature_data")
         except Exception:
             signatories = []
-        if not signatories:
-            with get_db() as (conn, cur_fb):
-                cur_fb.execute(
-                    "SELECT full_name AS signatory_name, email AS signatory_email FROM users WHERE role = 'signatory' ORDER BY id LIMIT 2"
-                )
-                fallback = cur_fb.fetchall()
-            signatories = [
-                {"signatory_id": None, "order_index": i + 1, "signatory_status": "pending", "signatory_name": r["signatory_name"], "signatory_email": r["signatory_email"], "signature_data": None}
-                for i, r in enumerate(fallback)
-            ]
         viewer_norm = viewer_email or None
         processed = []
         for row in signatories:
@@ -991,6 +1045,7 @@ def contract_pdf(id):
                 "order_index": row["order_index"],
                 "signatory_name": row.get("signatory_name"),
                 "signatory_email": row.get("signatory_email"),
+                "signatory_position": row.get("signatory_position"),
                 "signature_data": visible_sig,
             })
         end_val = contract.get("end_date")
@@ -998,9 +1053,17 @@ def contract_pdf(id):
         pdf_bytes = build_contract_pdf(contract, processed)
         # Best-effort: archive generated PDF to R2
         _upload_pdf_to_r2(id, version_num, pdf_bytes)
-        return Response(pdf_bytes, mimetype="application/pdf", headers={
-            "Content-Disposition": f'inline; filename="{id}-{contract_year}.pdf"',
-        })
+        # Prevent browser/proxy caching so signatures/status always reflect latest DB state
+        return Response(
+            pdf_bytes,
+            mimetype="application/pdf",
+            headers={
+                "Content-Disposition": f'inline; filename="{id}-{contract_year}.pdf"',
+                "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "Expires": "0",
+            },
+        )
     except Exception as e:
         app.logger.exception(e)
         body = {"ok": False, "message": "Internal server error"}
@@ -1104,7 +1167,7 @@ def contract_terms(id):
             return jsonify({"error": "Contract not found"}), 404
         r = rows[0]
         salary_cents = r.get("salary_cents")
-        salary_fmt = f"{r.get('currency') or 'USD'} {int(salary_cents or 0) / 100:,.2f}"
+        salary_fmt = f"{r.get('currency') or 'PHP'} {int(salary_cents or 0) / 100:,.2f}"
         raw_body = r.get("body_text")
         body_text = raw_body or "" if isinstance(raw_body, (str, type(None))) else ""
 
@@ -1117,7 +1180,7 @@ def contract_terms(id):
                     start_date=r.get("start_date"),
                     end_date=r.get("end_date"),
                     salary_cents=salary_cents,
-                    currency=r.get("currency") or "USD",
+                    currency=r.get("currency") or "PHP",
                 )
                 ensure_body_text_column()
                 with get_db() as (conn, cur):
@@ -1130,7 +1193,7 @@ def contract_terms(id):
 
         return jsonify({
             "salary_cents": salary_cents,
-            "currency": r.get("currency") or "USD",
+            "currency": r.get("currency") or "PHP",
             "salary_formatted": salary_fmt,
             "start_date": format_date_only(r.get("start_date")) or "",
             "end_date": format_date_only(r.get("end_date")) or "",
@@ -1160,32 +1223,59 @@ def ai_chat(id):
             return jsonify({"error": "message required"}), 400
         with get_db() as (conn, cur):
             cur.execute("""
-                SELECT c.salary_cents, c.currency, c.start_date, c.end_date, u.position
-                FROM contracts c JOIN users u ON u.id = c.employee_id WHERE c.id = %s LIMIT 1
+                SELECT
+                    c.salary_cents,
+                    c.currency,
+                    c.start_date,
+                    c.end_date,
+                    c.body_text,
+                    u.position,
+                    u.full_name AS employee_name
+                FROM contracts c
+                JOIN users u ON u.id = c.employee_id
+                WHERE c.id = %s
+                LIMIT 1
             """, (id,))
             rows = cur.fetchall()
         if not rows:
             return jsonify({"error": "Contract not found"}), 404
         cur_row = rows[0]
         salary_cents_val = cur_row.get("salary_cents")
-        salary_fmt = f"{cur_row.get('currency') or 'USD'} {int(salary_cents_val or 0) / 100:,.2f}"
+        salary_fmt = f"{cur_row.get('currency') or 'PHP'} {int(salary_cents_val or 0) / 100:,.2f}"
         today = today_iso()
         one_year_from_today = add_years_iso(today, 1)
         end_date_val = cur_row.get("end_date")
         end_date_str = str(end_date_val)[:10] if end_date_val and str(end_date_val) != "None" else ""
-        system_content = f"""You are an assistant that helps modify employment contract terms. Current contract terms:
+        body_text = (cur_row.get("body_text") or "").strip()
+        employee_name = (cur_row.get("employee_name") or "").strip() or "the employee"
+        system_content = f"""You are an assistant that helps modify and explain employment contracts.
+
+Current structured terms:
 - Salary: {salary_fmt}
 - End date: {end_date_str}
 - Role/Position: {cur_row.get('position') or 'Not set'}
 
+Current contract HTML content for {employee_name} is between the markers below.
+You may read and rewrite it as needed when the user asks to change the contract text (add clauses, add WHEREAS statements, adjust paragraphs, etc.), but keep it as valid HTML and preserve the overall professional format (intro, WHEREAS, numbered sections, signatures).
+
+IMPORTANT:
+- NEVER paste or echo the full contract back in your reply.
+- In your visible reply, only describe the changes in natural language (what will be added, removed, or modified).
+- If you reference text, quote at most one short sentence per clause, not the whole document.
+
+<<<CONTRACT_HTML_START>>>
+{body_text}
+<<<CONTRACT_HTML_END>>>
+
 Today's date is {today}. When the user asks to extend the end date by N year(s) (\"add a year\", \"extend by 3 years\", \"increase the end date by 5 years\"), use the CURRENT end date as the base if it exists; otherwise use today's date. For example, if the current end date is {end_date_str} and the user says \"extend by 1 year\", the new end date should be exactly one year after {end_date_str}.
 
-When the user asks for changes, reply in a short, professional way and in your reply include a JSON block (on a single line, no markdown code fence) with the suggested changes. Use this exact format only when you are suggesting numeric/date/role changes:
-{{"salary_cents": number or null, "end_date": "YYYY-MM-DD" or null, "position": "string" or null}}
+When the user asks for changes, reply in a short, professional way and in your reply include a JSON block (on a single line, no markdown code fence) with the suggested changes. Use this exact format only when you are suggesting updates to the numeric/date/role fields and/or the full contract body:
+{{"salary_cents": number or null, "end_date": "YYYY-MM-DD" or null, "position": "string" or null, "body_text": "string" or null}}
 - salary_cents: new annual salary in cents (e.g. 13000000 for $130,000), or null to keep current.
-- end_date: new end date YYYY-MM-DD. For "extend by one year" use {one_year_from_today}. Otherwise or null to keep current.
+- end_date: new end date YYYY-MM-DD. For "extend by one year" use {one_year_from_today}. Otherwise, or null, to keep current.
 - position: new role/position title, or null to keep current.
-Only include the JSON line when you are actually suggesting one or more of these three changes; otherwise omit it."""
+- body_text: the full, updated contract HTML (not just a diff), or null to keep current.
+Only include the JSON line when you are actually suggesting one or more of these four changes; otherwise omit it."""
         client = OpenAI(api_key=api_key)
         messages = [{"role": "system", "content": system_content}] + [{"role": h.get("role"), "content": h.get("content", "")} for h in history[-10:]] + [{"role": "user", "content": message}]
         completion = client.chat.completions.create(model="gpt-4o-mini", messages=messages, max_tokens=500)
@@ -1213,7 +1303,10 @@ Only include the JSON line when you are actually suggesting one or more of these
             try:
                 parsed = json.loads(candidate)
                 if isinstance(parsed, dict) and (
-                    "salary_cents" in parsed or "end_date" in parsed or "position" in parsed
+                    "salary_cents" in parsed
+                    or "end_date" in parsed
+                    or "position" in parsed
+                    or "body_text" in parsed
                 ):
                     suggested_changes = parsed
                     break
@@ -1234,7 +1327,10 @@ Only include the JSON line when you are actually suggesting one or more of these
                 try:
                     j = json.loads(candidate)
                     if isinstance(j, dict) and (
-                        "salary_cents" in j or "end_date" in j or "position" in j
+                        "salary_cents" in j
+                        or "end_date" in j
+                        or "position" in j
+                        or "body_text" in j
                     ):
                         remove = True
                 except Exception:
@@ -1275,7 +1371,7 @@ Only include the JSON line when you are actually suggesting one or more of these
             parts = []
             if suggested_changes.get("salary_cents") is not None and isinstance(suggested_changes["salary_cents"], (int, float)):
                 new_sal = int(suggested_changes["salary_cents"]) / 100
-                new_sal_fmt = f"{cur_row.get('currency') or 'USD'} {new_sal:,.2f}"
+                new_sal_fmt = f"{cur_row.get('currency') or 'PHP'} {new_sal:,.2f}"
                 parts.append(f"Salary: {salary_fmt} → {new_sal_fmt}")
             if suggested_changes.get("end_date"):
                 new_ed = str(suggested_changes["end_date"])[:10]
@@ -1419,7 +1515,7 @@ def apply_terms(id):
                     start_date=row.get("start_date"),
                     end_date=row.get("end_date"),
                     salary_cents=row.get("salary_cents"),
-                    currency=row.get("currency") or "USD",
+                    currency=row.get("currency") or "PHP",
                 )
                 with get_db() as (conn, cur):
                     cur.execute("UPDATE contracts SET body_text = %s WHERE id = %s", (new_body, id))
@@ -1433,6 +1529,7 @@ def apply_terms(id):
                         pass
         if has_changes:
             new_ver = (contract["current_version_number"] or 1) + 1
+            old_ver = contract["current_version_number"] or 1
             with get_db() as (conn, cur):
                 cur.execute("SELECT start_date, end_date, salary_cents FROM contracts WHERE id = %s LIMIT 1", (id,))
                 updated = cur.fetchall()
@@ -1444,6 +1541,66 @@ def apply_terms(id):
                     INSERT INTO contract_versions (id, contract_id, version_number, pdf_path, summary, start_date, end_date, salary_cents, changes_json, created_by)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """, (version_id, id, new_ver, f"contracts/{id}/v{new_ver}.pdf", summary.strip(), c["start_date"], c["end_date"], c["salary_cents"], '{"source":"ai"}', contract["created_by"]))
+                # Carry forward signature slots + signatures from previous version so signatures don't "disappear" after AI edits.
+                prev_version_id = f"ver_{id}_v{old_ver}"
+                # If the new version already has slots (e.g., signatory added after version creation),
+                # do not duplicate. We'll only create missing slots per signatory_id.
+                cur.execute("SELECT signatory_id FROM signature_slots WHERE contract_version_id = %s", (version_id,))
+                existing_new = {r["signatory_id"] for r in cur.fetchall()}
+                cur.execute(
+                    "SELECT id, signatory_id, page_number, x, y, width, height, label FROM signature_slots WHERE contract_version_id = %s",
+                    (prev_version_id,),
+                )
+                prev_slots = cur.fetchall()
+                old_to_new_slot = {}
+                for ss in prev_slots:
+                    if ss["signatory_id"] in existing_new:
+                        continue
+                    new_slot_id = str(uuid.uuid4())
+                    old_to_new_slot[ss["id"]] = new_slot_id
+                    cur.execute(
+                        """
+                        INSERT INTO signature_slots
+                          (id, contract_version_id, signatory_id, page_number, x, y, width, height, label)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        """,
+                        (
+                            new_slot_id,
+                            version_id,
+                            ss["signatory_id"],
+                            ss["page_number"],
+                            ss["x"],
+                            ss["y"],
+                            ss["width"],
+                            ss["height"],
+                            ss["label"],
+                        ),
+                    )
+                if old_to_new_slot:
+                    placeholders = ",".join(["%s"] * len(old_to_new_slot))
+                    cur.execute(
+                        f"SELECT id, signature_slot_id, signed_by, signature_data, signed_at FROM signatures WHERE signature_slot_id IN ({placeholders})",
+                        list(old_to_new_slot.keys()),
+                    )
+                    prev_sigs = cur.fetchall()
+                    for sig in prev_sigs:
+                        new_sig_id = str(uuid.uuid4())
+                        new_slot_id = old_to_new_slot.get(sig["signature_slot_id"])
+                        if not new_slot_id:
+                            continue
+                        cur.execute(
+                            """
+                            INSERT INTO signatures (id, signature_slot_id, signed_by, signature_data, signed_at)
+                            VALUES (%s, %s, %s, %s, %s)
+                            """,
+                            (
+                                new_sig_id,
+                                new_slot_id,
+                                sig["signed_by"],
+                                sig["signature_data"],
+                                sig["signed_at"],
+                            ),
+                        )
                 cur.execute("UPDATE contracts SET current_version_number = %s WHERE id = %s", (new_ver, id))
                 conn.commit()
         out = {"ok": True}
@@ -1458,6 +1615,11 @@ def apply_terms(id):
         return jsonify(body), 500
 
 
+# Default signatory user IDs used when no signatory users exist (so Recipient List always has Signatory 1 & 2)
+_DEFAULT_SIGNATORY_1_ID = "usr_default_signatory_1"
+_DEFAULT_SIGNATORY_2_ID = "usr_default_signatory_2"
+
+
 # ---------- Recipients ----------
 @app.route("/api/contracts/<id>/recipients", methods=["GET"])
 def recipients(id):
@@ -1467,7 +1629,10 @@ def recipients(id):
             contract_rows = cur.fetchall()
         if not contract_rows:
             return jsonify({"error": "Contract not found"}), 404
-        version_num = contract_rows[0]["current_version_number"]
+        contract_row = contract_rows[0]
+        version_num = contract_row.get("current_version_number")
+        if version_num is None:
+            version_num = 1
         with get_db() as (conn, cur):
             cur.execute("SELECT id FROM contract_versions WHERE contract_id = %s AND version_number = %s LIMIT 1", (id, version_num))
             ver_rows = cur.fetchall()
@@ -1475,34 +1640,76 @@ def recipients(id):
         with get_db() as (conn, cur):
             cur.execute("SELECT id FROM signatories WHERE contract_id = %s", (id,))
             existing = cur.fetchall()
-        if not existing and version_id:
+        # Always ensure default Signatory 1 & 2 exist when none exist (even if no version yet)
+        if not existing:
+            # Only use the global default CEO/President signatories for slots 1 and 2
             with get_db() as (conn, cur):
-                cur.execute("SELECT id, full_name, email FROM users WHERE role = 'signatory' ORDER BY id LIMIT 3")
-                signatory_users = cur.fetchall()
-            for i, su in enumerate(signatory_users):
+                cur.execute("SELECT id, full_name, email, position FROM users WHERE email IN (%s,%s)", ("suariojohnrodmhar52@gmail.com", "randomexg@gmail.com"))
+                rows = cur.fetchall()
+            # Map by email to ensure correct ordering
+            defaults = {}
+            for r in rows:
+                defaults[r["email"]] = r
+            signatory_users = [
+                defaults.get("suariojohnrodmhar52@gmail.com"),
+                defaults.get("randomexg@gmail.com"),
+            ]
+            # Create missing default users if necessary
+            with get_db() as (conn, cur):
+                if signatory_users[0] is None:
+                    cur.execute(
+                        "INSERT IGNORE INTO users (id, email, full_name, role, employee_code, position, status) VALUES (%s, %s, %s, 'signatory', NULL, %s, 'active')",
+                        (_DEFAULT_SIGNATORY_1_ID, "suariojohnrodmhar52@gmail.com", "John Suario", "CEO"),
+                    )
+                if signatory_users[1] is None:
+                    cur.execute(
+                        "INSERT IGNORE INTO users (id, email, full_name, role, employee_code, position, status) VALUES (%s, %s, %s, 'signatory', NULL, %s, 'active')",
+                        (_DEFAULT_SIGNATORY_2_ID, "randomexg@gmail.com", "Rod Mhar", "President"),
+                    )
+                conn.commit()
+            with get_db() as (conn, cur):
+                cur.execute("SELECT id, full_name, email, position FROM users WHERE email IN (%s,%s)", ("suariojohnrodmhar52@gmail.com", "randomexg@gmail.com"))
+                rows = cur.fetchall()
+            rows_by_email = {r["email"]: r for r in rows}
+            signatory_users = [
+                rows_by_email.get("suariojohnrodmhar52@gmail.com"),
+                rows_by_email.get("randomexg@gmail.com"),
+            ]
+            for i, su in enumerate([u for u in signatory_users if u is not None]):
                 signatory_id = str(uuid.uuid4())
                 with get_db() as (conn, cur):
                     cur.execute(
                         "INSERT INTO signatories (id, contract_id, user_id, order_index, status) VALUES (%s, %s, %s, %s, %s)",
                         (signatory_id, id, su["id"], i + 1, "pending"),
                     )
-                    slot_id = str(uuid.uuid4())
-                    cur.execute(
-                        "INSERT INTO signature_slots (id, contract_version_id, signatory_id, page_number, x, y, width, height, label) VALUES (%s, %s, %s, 1, 100, 100, 200, 60, %s)",
-                        (slot_id, version_id, signatory_id, f"Signatory {i + 1}"),
-                    )
                     conn.commit()
+                if version_id:
+                    slot_id = str(uuid.uuid4())
+                    with get_db() as (conn, cur):
+                        cur.execute(
+                            "INSERT INTO signature_slots (id, contract_version_id, signatory_id, page_number, x, y, width, height, label) VALUES (%s, %s, %s, 1, 100, 100, 200, 60, %s)",
+                            (slot_id, version_id, signatory_id, f"Signatory {i + 1}"),
+                        )
+                        conn.commit()
         with get_db() as (conn, cur):
-            cur.execute("SELECT id AS user_id, full_name, email FROM users WHERE id = %s LIMIT 1", (contract_rows[0]["employee_id"],))
-            emp_rows = cur.fetchall()
+            employee_id = contract_row.get("employee_id")
+            if employee_id is not None:
+                employee_id = str(employee_id).strip()
+            emp_rows = []
+            if employee_id:
+                cur.execute("SELECT id AS user_id, full_name, email, position FROM users WHERE id = %s LIMIT 1", (employee_id,))
+                emp_rows = cur.fetchall()
             cur.execute("""
-                SELECT s.id AS signatory_id, s.user_id, s.order_index, u.full_name, u.email
+                SELECT s.id AS signatory_id, s.user_id, s.order_index,
+                    u.full_name AS full_name,
+                    u.email AS email,
+                    u.position AS position
                 FROM signatories s JOIN users u ON u.id = s.user_id
                 WHERE s.contract_id = %s ORDER BY s.order_index
             """, (id,))
             sig_rows = cur.fetchall()
-        employee = {"user_id": emp_rows[0]["user_id"], "full_name": emp_rows[0]["full_name"], "email": emp_rows[0]["email"]} if emp_rows else None
-        signatories = [{"signatory_id": r["signatory_id"], "user_id": r["user_id"], "order_index": r["order_index"], "full_name": r["full_name"], "email": r["email"]} for r in sig_rows]
+        employee = {"user_id": emp_rows[0]["user_id"], "full_name": emp_rows[0]["full_name"], "email": emp_rows[0]["email"], "position": emp_rows[0].get("position")} if emp_rows else None
+        signatories = [{"signatory_id": r["signatory_id"], "user_id": r["user_id"], "order_index": r["order_index"], "full_name": r["full_name"], "email": r["email"], "position": r.get("position")} for r in sig_rows]
         return jsonify({"employee": employee, "signatories": signatories})
     except Exception as e:
         app.logger.exception(e)
@@ -1516,6 +1723,7 @@ def update_user(id):
         data = request.get_json() or {}
         full_name = data.get("full_name")
         email = data.get("email")
+        position = data.get("position")
         updates = []
         params = []
         if isinstance(full_name, str) and full_name.strip():
@@ -1524,6 +1732,9 @@ def update_user(id):
         if isinstance(email, str) and email.strip():
             updates.append("email = %s")
             params.append(email.strip())
+        if isinstance(position, str) and position.strip():
+            updates.append("position = %s")
+            params.append(position.strip())
         if not updates:
             return jsonify({"error": "Provide full_name and/or email"}), 400
         params.append(id)
@@ -1576,15 +1787,23 @@ def add_signatory(contract_id):
         data = request.get_json() or {}
         email = data.get("email")
         full_name = data.get("full_name")
+        position = data.get("position")
         if not email or not str(email).strip():
             return jsonify({"error": "email required"}), 400
         name = full_name.strip() if isinstance(full_name, str) and full_name.strip() else "Signatory"
+        position_clean = position.strip() if isinstance(position, str) and position.strip() else None
         with get_db() as (conn, cur):
             cur.execute("SELECT id, current_version_number FROM contracts WHERE id = %s LIMIT 1", (contract_id,))
             c_rows = cur.fetchall()
         if not c_rows:
             return jsonify({"error": "Contract not found"}), 404
         version_num = c_rows[0]["current_version_number"]
+        # Enforce a maximum of 5 signatories per contract
+        with get_db() as (conn, cur):
+            cur.execute("SELECT COUNT(*) AS n FROM signatories WHERE contract_id = %s", (contract_id,))
+            count_row = cur.fetchone()
+        if (count_row.get("n") or 0) >= 5:
+            return jsonify({"ok": False, "error": "A maximum of 5 signatories is allowed for this contract."}), 400
         with get_db() as (conn, cur):
             cur.execute("SELECT id FROM contract_versions WHERE contract_id = %s AND version_number = %s LIMIT 1", (contract_id, version_num))
             ver_rows = cur.fetchall()
@@ -1596,12 +1815,24 @@ def add_signatory(contract_id):
         if existing_user:
             user_id = existing_user[0]["id"]
             with get_db() as (conn, cur):
-                cur.execute("UPDATE users SET full_name = %s, role = 'signatory' WHERE id = %s", (name, user_id))
+                if position_clean:
+                    cur.execute(
+                        "UPDATE users SET full_name = %s, role = 'signatory', position = %s WHERE id = %s",
+                        (name, position_clean, user_id),
+                    )
+                else:
+                    cur.execute(
+                        "UPDATE users SET full_name = %s, role = 'signatory' WHERE id = %s",
+                        (name, user_id),
+                    )
                 conn.commit()
         else:
             user_id = str(uuid.uuid4())
             with get_db() as (conn, cur):
-                cur.execute("INSERT INTO users (id, email, full_name, role, status) VALUES (%s, %s, %s, 'signatory', 'active')", (user_id, email_trim, name))
+                cur.execute(
+                    "INSERT INTO users (id, email, full_name, role, position, status) VALUES (%s, %s, %s, 'signatory', %s, 'active')",
+                    (user_id, email_trim, name, position_clean),
+                )
                 conn.commit()
         with get_db() as (conn, cur):
             cur.execute("SELECT COALESCE(MAX(order_index), 0) AS n FROM signatories WHERE contract_id = %s", (contract_id,))
@@ -1628,11 +1859,15 @@ def add_signatory(contract_id):
 def delete_signatory(contract_id, signatory_id):
     try:
         with get_db() as (conn, cur):
+            cur.execute("SELECT order_index FROM signatories WHERE id = %s AND contract_id = %s LIMIT 1", (signatory_id, contract_id))
+            row = cur.fetchone()
+            if not row:
+                return jsonify({"error": "Signatory not found"}), 404
+            if row["order_index"] in (1, 2):
+                return jsonify({"error": "Signatory 1 and Signatory 2 cannot be deleted; you can only edit them."}), 400
             cur.execute("DELETE FROM signature_slots WHERE signatory_id = %s", (signatory_id,))
             cur.execute("DELETE FROM signatories WHERE id = %s AND contract_id = %s", (signatory_id, contract_id))
             conn.commit()
-            if cur.rowcount == 0:
-                return jsonify({"error": "Signatory not found"}), 404
         return jsonify({"ok": True})
     except Exception as e:
         app.logger.exception(e)
@@ -1654,11 +1889,38 @@ def email_signatories(contract_id):
             cur.execute("SELECT id FROM contract_versions WHERE contract_id = %s AND version_number = %s LIMIT 1", (contract_id, version_num))
             ver_rows = cur.fetchall()
         version_id = ver_rows[0]["id"] if ver_rows else None
+        # Use only the global default CEO/President signatories when auto-creating signatories
         with get_db() as (conn, cur):
-            cur.execute("SELECT id, full_name, email FROM users WHERE role = 'signatory' ORDER BY id LIMIT 3")
-            signatory_users = cur.fetchall()
+            cur.execute("SELECT id, full_name, email FROM users WHERE email IN (%s,%s)", ("suariojohnrodmhar52@gmail.com", "randomexg@gmail.com"))
+            rows = cur.fetchall()
+        defaults = {r["email"]: r for r in rows}
+        signatory_users = [
+            defaults.get("suariojohnrodmhar52@gmail.com"),
+            defaults.get("randomexg@gmail.com"),
+        ]
+        with get_db() as (conn, cur):
+            if signatory_users[0] is None:
+                cur.execute(
+                    "INSERT IGNORE INTO users (id, email, full_name, role, employee_code, position, status) VALUES (%s, %s, %s, 'signatory', NULL, %s, 'active')",
+                    (_DEFAULT_SIGNATORY_1_ID, "suariojohnrodmhar52@gmail.com", "John Suario", "CEO"),
+                )
+            if signatory_users[1] is None:
+                cur.execute(
+                    "INSERT IGNORE INTO users (id, email, full_name, role, employee_code, position, status) VALUES (%s, %s, %s, 'signatory', NULL, %s, 'active')",
+                    (_DEFAULT_SIGNATORY_2_ID, "randomexg@gmail.com", "Rod Mhar", "President"),
+                )
+            conn.commit()
+        with get_db() as (conn, cur):
+            cur.execute("SELECT id, full_name, email FROM users WHERE email IN (%s,%s)", ("suariojohnrodmhar52@gmail.com", "randomexg@gmail.com"))
+            rows = cur.fetchall()
+        defaults = {r["email"]: r for r in rows}
+        signatory_users = [
+            defaults.get("suariojohnrodmhar52@gmail.com"),
+            defaults.get("randomexg@gmail.com"),
+        ]
+        signatory_users = [u for u in signatory_users if u is not None]
         if not signatory_users:
-            return jsonify({"error": "No signatory users in database. Add at least one user with role signatory."}), 400
+            return jsonify({"error": "No default signatory users available."}), 400
         with get_db() as (conn, cur):
             cur.execute("SELECT id FROM signatories WHERE contract_id = %s", (contract_id,))
             existing = cur.fetchall()
@@ -1769,7 +2031,9 @@ def signatory_view(id):
         with get_db() as (conn, cur):
             cur.execute("""
                 SELECT s.id AS signatory_id, s.order_index, s.status AS signatory_status, s.decided_at,
-                    u.full_name AS signatory_name, u.email AS signatory_email
+                    u.full_name AS signatory_name,
+                    u.email AS signatory_email,
+                    u.position AS signatory_position
                 FROM signatories s JOIN users u ON u.id = s.user_id WHERE s.contract_id = %s ORDER BY s.order_index
             """, (id,))
             signatory_rows = cur.fetchall()
@@ -1806,6 +2070,7 @@ def signatory_view(id):
                 "order_index": r["order_index"],
                 "signatory_name": r["signatory_name"],
                 "signatory_email": r.get("signatory_email"),
+                "signatory_position": r.get("signatory_position"),
                 "status": r["signatory_status"],
                 "decided_at": r["decided_at"],
                 "signature": visible_sig,
@@ -1845,22 +2110,58 @@ def submit_signature(contract_id):
         signature_data = data.get("signature_data")
         if not signatory_id or not signature_data:
             return jsonify({"error": "signatory_id and signature_data required"}), 400
+        # Always attach signatures to the CURRENT contract version's slot.
         with get_db() as (conn, cur):
-            cur.execute("""
-                SELECT ss.id AS slot_id, ss.signatory_id, s.user_id
+            cur.execute(
+                """
+                SELECT c.current_version_number AS vnum, cv.id AS version_id
+                FROM contracts c
+                JOIN contract_versions cv ON cv.contract_id = c.id AND cv.version_number = c.current_version_number
+                WHERE c.id = %s
+                LIMIT 1
+                """,
+                (contract_id,),
+            )
+            v = cur.fetchone()
+        if not v or not v.get("version_id"):
+            return jsonify({"error": "Contract version not found"}), 404
+        version_id = v["version_id"]
+        with get_db() as (conn, cur):
+            cur.execute(
+                """
+                SELECT ss.id AS slot_id, s.user_id
                 FROM signature_slots ss
                 JOIN signatories s ON s.id = ss.signatory_id
-                JOIN contract_versions cv ON cv.id = ss.contract_version_id
-                WHERE cv.contract_id = %s AND ss.signatory_id = %s
-            """, (contract_id, signatory_id))
-            slot_rows = cur.fetchall()
-        if not slot_rows:
-            return jsonify({"error": "Signatory slot not found"}), 404
-        slot_id = slot_rows[0]["slot_id"]
-        user_id = slot_rows[0]["user_id"]
+                WHERE ss.contract_version_id = %s AND ss.signatory_id = %s
+                LIMIT 1
+                """,
+                (version_id, signatory_id),
+            )
+            slot_row = cur.fetchone()
+        slot_id = slot_row["slot_id"] if slot_row else None
+        user_id = slot_row["user_id"] if slot_row else None
+        if not slot_id:
+            # Create a slot on-demand if missing for this version/signatory
+            slot_id = str(uuid.uuid4())
+            with get_db() as (conn, cur):
+                cur.execute(
+                    """
+                    INSERT INTO signature_slots (id, contract_version_id, signatory_id, page_number, x, y, width, height, label)
+                    VALUES (%s, %s, %s, 1, 100, 100, 200, 60, %s)
+                    """,
+                    (slot_id, version_id, signatory_id, "Signatory"),
+                )
+                cur.execute("SELECT user_id FROM signatories WHERE id = %s AND contract_id = %s LIMIT 1", (signatory_id, contract_id))
+                srow = cur.fetchone()
+                conn.commit()
+            user_id = srow["user_id"] if srow else None
+        if not user_id:
+            return jsonify({"error": "Signatory not found"}), 404
         sig_id = str(uuid.uuid4())
         data_str = (str(signature_data))[:500000]
         with get_db() as (conn, cur):
+            # Replace any previous signature for this slot (latest wins)
+            cur.execute("DELETE FROM signatures WHERE signature_slot_id = %s", (slot_id,))
             cur.execute("INSERT INTO signatures (id, signature_slot_id, signed_by, signature_data) VALUES (%s, %s, %s, %s)", (sig_id, slot_id, user_id, data_str))
             conn.commit()
         return jsonify({"ok": True})
@@ -1888,6 +2189,22 @@ def signatory_decision(contract_id, signatory_id):
                 return jsonify({"error": "Signatory not found for this contract"}), 404
             # If a signatory rejects, mark the whole contract as rejected so it appears in the Rejected view.
             if decision == "rejected":
+                # Snapshot signatory display fields (only if DB has those columns)
+                try:
+                    cur.execute(
+                        """
+                        UPDATE signatories s
+                        JOIN users u ON u.id = s.user_id
+                        SET s.display_name = u.full_name,
+                            s.display_position = u.position,
+                            s.display_email = u.email
+                        WHERE s.contract_id = %s
+                        """,
+                        (contract_id,),
+                    )
+                except Exception as col_err:
+                    if getattr(col_err, "args", [None])[0] != 1054:
+                        raise
                 # Mark contract rejected when any signatory rejects
                 cur.execute("UPDATE contracts SET status = 'rejected' WHERE id = %s", (contract_id,))
             conn.commit()
@@ -1971,6 +2288,17 @@ def employee_signature(contract_id):
 def employee_approve(id):
     try:
         with get_db() as (conn, cur):
+            # Snapshot signatory display name/position/email (only if DB has those columns)
+            try:
+                cur.execute("""
+                    UPDATE signatories s
+                    JOIN users u ON u.id = s.user_id
+                    SET s.display_name = u.full_name, s.display_position = u.position, s.display_email = u.email
+                    WHERE s.contract_id = %s
+                """, (id,))
+            except Exception as col_err:
+                if getattr(col_err, "args", [None])[0] != 1054:  # Unknown column
+                    raise
             cur.execute("UPDATE contracts SET status = 'approved' WHERE id = %s", (id,))
             conn.commit()
             if cur.rowcount == 0:
@@ -1985,6 +2313,22 @@ def employee_approve(id):
 def employee_reject(id):
     try:
         with get_db() as (conn, cur):
+            # Snapshot signatory display fields (only if DB has those columns)
+            try:
+                cur.execute(
+                    """
+                    UPDATE signatories s
+                    JOIN users u ON u.id = s.user_id
+                    SET s.display_name = u.full_name,
+                        s.display_position = u.position,
+                        s.display_email = u.email
+                    WHERE s.contract_id = %s
+                    """,
+                    (id,),
+                )
+            except Exception as col_err:
+                if getattr(col_err, "args", [None])[0] != 1054:  # Unknown column
+                    raise
             cur.execute("UPDATE contracts SET status = 'employee_rejected' WHERE id = %s", (id,))
             conn.commit()
             if cur.rowcount == 0:
@@ -2009,6 +2353,85 @@ def _database_is_empty():
             return (row.get("n") or 0) == 0
     except Exception:
         return True
+
+
+def _ensure_global_default_signatories():
+    """Ensure Signatory 1 (CEO, John Suario) and Signatory 2 (President, Rod Mhar) users exist and update all contracts to use them."""
+    try:
+        with get_db() as (conn, cur):
+            # Upsert / ensure Signatory 1 user
+            cur.execute("SELECT id FROM users WHERE email = %s LIMIT 1", ("suariojohnrodmhar52@gmail.com",))
+            row1 = cur.fetchone()
+            if row1:
+                s1_id = row1["id"]
+                cur.execute(
+                    "UPDATE users SET full_name = %s, role = 'signatory', position = %s WHERE id = %s",
+                    ("John Suario", "CEO", s1_id),
+                )
+            else:
+                s1_id = _DEFAULT_SIGNATORY_1_ID
+                cur.execute(
+                    "INSERT IGNORE INTO users (id, email, full_name, role, employee_code, position, status) VALUES (%s, %s, %s, 'signatory', NULL, %s, 'active')",
+                    (s1_id, "suariojohnrodmhar52@gmail.com", "John Suario", "CEO"),
+                )
+            # Upsert / ensure Signatory 2 user
+            cur.execute("SELECT id FROM users WHERE email = %s LIMIT 1", ("randomexg@gmail.com",))
+            row2 = cur.fetchone()
+            if row2:
+                s2_id = row2["id"]
+                cur.execute(
+                    "UPDATE users SET full_name = %s, role = 'signatory', position = %s WHERE id = %s",
+                    ("Rod Mhar", "President", s2_id),
+                )
+            else:
+                s2_id = _DEFAULT_SIGNATORY_2_ID
+                cur.execute(
+                    "INSERT IGNORE INTO users (id, email, full_name, role, employee_code, position, status) VALUES (%s, %s, %s, 'signatory', NULL, %s, 'active')",
+                    (s2_id, "randomexg@gmail.com", "Rod Mhar", "President"),
+                )
+            # Normalize all contracts so Signatory 1 is CEO and Signatory 2 is President
+            cur.execute("SELECT id FROM contracts")
+            contract_ids = [r["id"] for r in cur.fetchall()]
+            for cid in contract_ids:
+                # Signatory 1
+                cur.execute("SELECT id FROM signatories WHERE contract_id = %s AND order_index = 1 LIMIT 1", (cid,))
+                row1 = cur.fetchone()
+                if row1:
+                    cur.execute("UPDATE signatories SET user_id = %s WHERE id = %s", (s1_id, row1["id"]))
+                else:
+                    cur.execute(
+                        "INSERT INTO signatories (id, contract_id, user_id, order_index, status) VALUES (%s, %s, %s, 1, 'pending')",
+                        (str(uuid.uuid4()), cid, s1_id),
+                    )
+                # Signatory 2
+                cur.execute("SELECT id FROM signatories WHERE contract_id = %s AND order_index = 2 LIMIT 1", (cid,))
+                row2s = cur.fetchone()
+                if row2s:
+                    cur.execute("UPDATE signatories SET user_id = %s WHERE id = %s", (s2_id, row2s["id"]))
+                else:
+                    cur.execute(
+                        "INSERT INTO signatories (id, contract_id, user_id, order_index, status) VALUES (%s, %s, %s, 2, 'pending')",
+                        (str(uuid.uuid4()), cid, s2_id),
+                    )
+            # Also refresh display_* snapshots (for approved/rejected contracts) so they show the new info
+            try:
+                cur.execute(
+                    """
+                    UPDATE signatories s
+                    JOIN users u ON u.id = s.user_id
+                    SET s.display_name = u.full_name,
+                        s.display_position = u.position,
+                        s.display_email = u.email
+                    """
+                )
+            except Exception as col_err:
+                # Older databases may not have display_* columns yet; ignore 1054 in that case.
+                if getattr(col_err, "args", [None])[0] != 1054:
+                    raise
+            conn.commit()
+    except Exception:
+        # Don't block startup if this fails; better to run with existing data
+        app.logger.exception("Failed to ensure global default signatories")
 
 
 def run_init_and_seed():
@@ -2046,6 +2469,8 @@ def run_init_and_seed():
             sys.exit(1)
     else:
         print("Database has data: skipping seed (your changes are preserved).")
+    # After schema/migrations/seed, normalize default signatories across all contracts
+    _ensure_global_default_signatories()
 
 
 if __name__ == "__main__":

@@ -61,7 +61,7 @@ def _generate_seed_pdf(
     c.drawString(40, 684, f"Contract Type: {contract_type}")
     c.drawString(40, 668, f"Start Date: {start_date}")
     c.drawString(40, 652, f"End Date: {end_date}")
-    c.drawString(40, 636, f"Annual Salary: USD {salary:,.2f}")
+    c.drawString(40, 636, f"Annual Salary: PHP {salary:,.2f}")
     c.setFont("Helvetica-Bold", 12)
     c.drawString(40, 600, "Summary")
     c.setFont("Helvetica", 10.5)
@@ -126,11 +126,11 @@ def main() -> None:
         ("usr_sign_rod", "randomexg@gmail.com", "Rod Mhar", "signatory", None, "Authorized Signatory"),
     ]
     contracts = [
-        ("ctr_sample_1001", "usr_emp_sample_1", "Employment Contract - Kevin Hart", "Full-Time", start_1, end_expired_1, 7500000, "USD", "expired", 1, "usr_admin_sample"),
-        ("ctr_sample_1002", "usr_emp_sample_2", "Employment Contract - Sofia Reyes", "Contractor", start_2, end_expired_2, 4200000, "USD", "expired", 1, "usr_admin_sample"),
-        ("ctr_sample_1003", "usr_emp_sample_3", "Employment Contract - Liam Chen", "Full-Time", start_3, end_expired_3, 6800000, "USD", "expired", 1, "usr_admin_sample"),
-        ("ctr_sample_1004", "usr_emp_sample_4", "Employment Contract - Emma Clark", "Part-Time", start_4, end_expired_4, 3900000, "USD", "expired", 1, "usr_admin_sample"),
-        ("ctr_sample_1005", "usr_emp_sample_5", "Employment Contract - Noah Patel", "Contractor", start_5, end_expired_5, 5100000, "USD", "expired", 1, "usr_admin_sample"),
+        ("ctr_sample_1001", "usr_emp_sample_1", "Employment Contract - Kevin Hart", "Full-Time", start_1, end_expired_1, 7500000, "PHP", "expired", 1, "usr_admin_sample"),
+        ("ctr_sample_1002", "usr_emp_sample_2", "Employment Contract - Sofia Reyes", "Contractor", start_2, end_expired_2, 4200000, "PHP", "expired", 1, "usr_admin_sample"),
+        ("ctr_sample_1003", "usr_emp_sample_3", "Employment Contract - Liam Chen", "Full-Time", start_3, end_expired_3, 6800000, "PHP", "expired", 1, "usr_admin_sample"),
+        ("ctr_sample_1004", "usr_emp_sample_4", "Employment Contract - Emma Clark", "Part-Time", start_4, end_expired_4, 3900000, "PHP", "expired", 1, "usr_admin_sample"),
+        ("ctr_sample_1005", "usr_emp_sample_5", "Employment Contract - Noah Patel", "Contractor", start_5, end_expired_5, 5100000, "PHP", "expired", 1, "usr_admin_sample"),
     ]
     versions = [
         ("ver_sample_1001_1", "ctr_sample_1001", 1, "contracts/ctr_sample_1001/v1.pdf", "Expired contract awaiting admin modification.", start_1, end_expired_1, 7500000, '{"source":"manual","changes":["salary","end_date"]}', "usr_admin_sample"),

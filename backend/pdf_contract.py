@@ -147,7 +147,7 @@ def build_contract_pdf(
     if not use_full_document:
         start_fmt = fmt_date(contract.get("start_date"))
         end_fmt = fmt_date(contract.get("end_date"))
-        salary_str = f"{contract.get('currency', 'USD')} {int(contract.get('salary_cents', 0)) / 100:,.2f}"
+        salary_str = f"{contract.get('currency', 'PHP')} {int(contract.get('salary_cents', 0)) / 100:,.2f}"
         c.setFillColor(dark)
         c.setFont("Helvetica-Bold", 18)
         c.drawString(40, page_height - 102, (contract.get("title") or "Contract")[:80])
@@ -215,44 +215,65 @@ def build_contract_pdf(
     else:
         c.drawString(40, page_height - 264 - line_down, "This PDF is generated live from the database and is used for contract preview in SprintHR.")
 
-    sig_block_offset = line_down
-    # Signature blocks: Signatory 1 (left), Signatory 2 (right), Employee (bottom left)
-    sig1 = next((s for s in processed_signatories if s.get("order_index") == 1), None)
-    sig2 = next((s for s in processed_signatories if s.get("order_index") == 2), None)
-    y_sig1 = 200 - sig_block_offset
-    y_emp = 120 - sig_block_offset
+    # Signature blocks: up to 5 signatories (2 columns per row), then Employee.
+    #
+    # IMPORTANT: The contract body can span multiple pages. To prevent overlapping content,
+    # always render signatures on a fresh page.
+    c.showPage()
+    # Re-apply base text style after page break
+    c.setFillColor(dark)
+    c.setFont("Helvetica", 10)
 
-    if sig1:
+    sig_block_offset = 0
+    sorted_sigs = sorted(
+        [s for s in processed_signatories if s.get("signatory_name")],
+        key=lambda s: s.get("order_index") or 0,
+    )[:5]
+    # On the dedicated signature page, place blocks higher so Employee details
+    # never render off-page even with 5 signatories.
+    base_y = page_height - 160
+    row_height = 110
+
+    for idx, sig in enumerate(sorted_sigs):
+        row = idx // 2
+        col = idx % 2
+        x_start = 40 if col == 0 else 320
+        x_end = 240 if col == 0 else 520
+        y_sig = base_y - row * row_height
+
         c.setStrokeColor(line_color)
         c.setLineWidth(1)
-        c.line(40, y_sig1, 240, y_sig1)
+        c.line(x_start, y_sig, x_end, y_sig)
         c.setFillColor(muted)
         c.setFont("Helvetica", 9)
-        c.drawString(40, y_sig1 - 14, "Signatory 1")
+        label = f"Signatory {sig.get('order_index') or (idx + 1)}"
+        c.drawString(x_start, y_sig - 14, label)
+
         c.setFillColor(dark)
-        c.drawString(40, y_sig1 - 28, sig1.get("signatory_name", ""))
-        if sig1.get("signatory_email"):
+        c.drawString(x_start, y_sig - 28, sig.get("signatory_name", ""))
+
+        # Optional signatory position (role), if provided
+        pos = (sig.get("signatory_position") or "").strip()
+        email = (sig.get("signatory_email") or "").strip()
+        line_y = y_sig - 42
+        if pos:
             c.setFillColor(muted)
             c.setFont("Helvetica", 8)
-            c.drawString(40, y_sig1 - 42, sig1.get("signatory_email", ""))
-        if sig1.get("signature_data"):
-            _draw_signature_image(c, sig1.get("signature_data"), 40, y_sig1 + 4, 180, 40)
-
-    if sig2:
-        c.setStrokeColor(line_color)
-        c.line(320, y_sig1, 520, y_sig1)
-        c.setFillColor(muted)
-        c.setFont("Helvetica", 9)
-        c.drawString(320, y_sig1 - 14, "Signatory 2")
-        c.setFillColor(dark)
-        c.drawString(320, y_sig1 - 28, sig2.get("signatory_name", ""))
-        if sig2.get("signatory_email"):
+            c.drawString(x_start, line_y, pos)
+            line_y -= 14
+        if email:
             c.setFillColor(muted)
             c.setFont("Helvetica", 8)
-            c.drawString(320, y_sig1 - 42, sig2.get("signatory_email", ""))
-        if sig2.get("signature_data"):
-            _draw_signature_image(c, sig2.get("signature_data"), 320, y_sig1 + 4, 180, 40)
+            c.drawString(x_start, line_y, email)
 
+        if sig.get("signature_data"):
+            _draw_signature_image(c, sig.get("signature_data"), x_start, y_sig + 4, 180, 40)
+
+    # Place the Employee block below all signatory rows
+    rows_of_signatories = (len(sorted_sigs) + 1) // 2  # 2 signatories per row
+    # Start from base_y, move down one row per signatory row, then add extra spacing.
+    # Note: base_y already includes sig_block_offset, so don't subtract it again.
+    y_emp = base_y - rows_of_signatories * row_height - 40
     c.setStrokeColor(line_color)
     c.line(40, y_emp, 240, y_emp)
     c.setFillColor(muted)

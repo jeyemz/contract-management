@@ -392,7 +392,7 @@ function SettingsPage({ onViewChange }: { onViewChange: (view: ViewState) => voi
   return (
     <div className="min-h-screen bg-[#f8fafc] font-sans flex flex-col">
       <Navbar currentView="settings" onViewChange={onViewChange} />
-      <main className="flex-1 p-8 max-w-7xl mx-auto w-full">
+      <main className="flex-1 p-8 max-w-4xl mx-auto w-full">
         <div className="flex items-center text-sm text-gray-500 mb-6">
           <button onClick={() => onViewChange('dashboard')} className="hover:text-gray-900">Dashboard</button>
           <ChevronRight size={14} className="mx-2" />
@@ -1413,7 +1413,7 @@ function NewEmployeeContractModal({
     start_date: '',
     end_date: '',
     salary_cents: 0,
-    currency: 'USD',
+    currency: 'PHP',
   });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1506,28 +1506,6 @@ function NewEmployeeContractModal({
                 onChange={(e) => handleChange('position', e.target.value)}
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-500 mb-1">Employee Code (optional)</label>
-              <input
-                type="text"
-                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                value={form.employee_code || ''}
-                onChange={(e) => handleChange('employee_code', e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-500 mb-1">Contract Type</label>
-              <select
-                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-                value={form.contract_type}
-                onChange={(e) => handleChange('contract_type', e.target.value)}
-              >
-                <option value="Full-Time">Full-Time</option>
-                <option value="Part-Time">Part-Time</option>
-                <option value="Contractor">Contractor</option>
-                <option value="Internship">Internship</option>
-              </select>
-            </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-500 mb-1">Start Date</label>
@@ -1550,9 +1528,9 @@ function NewEmployeeContractModal({
                 />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-4 items-end">
+            <div className="grid grid-cols-1 gap-4 items-end">
               <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1">Annual Salary (USD)</label>
+                <label className="block text-xs font-semibold text-gray-500 mb-1">Annual Salary (PHP)</label>
                 <input
                   type="number"
                   min="0"
@@ -1561,16 +1539,6 @@ function NewEmployeeContractModal({
                   value={salaryDisplay || ''}
                   onChange={(e) => handleChange('salary_cents', e.target.value)}
                   required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1">Currency</label>
-                <input
-                  type="text"
-                  maxLength={3}
-                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  value={form.currency}
-                  onChange={(e) => handleChange('currency', e.target.value.toUpperCase())}
                 />
               </div>
             </div>
@@ -1888,6 +1856,7 @@ function ContractModification({
       if (typeof pendingChanges.salary_cents === 'number') body.salary_cents = pendingChanges.salary_cents;
       if (typeof pendingChanges.end_date === 'string') body.end_date = pendingChanges.end_date;
       if (typeof pendingChanges.position === 'string') body.position = pendingChanges.position;
+      if (typeof pendingChanges.body_text === 'string') body.body_text = pendingChanges.body_text;
       const r = await fetch(toApiUrl(`/api/contracts/${selectedContract.id}/terms`), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -1949,12 +1918,23 @@ function ContractModification({
           
           {/* Header */}
           <div>
-            <div className="flex items-center space-x-2 text-sm text-gray-500 mb-2">
+            <div className="flex items-center justify-between gap-4 mb-2">
+              <button
+                type="button"
+                onClick={() => onViewChange('contractManagement')}
+                className="inline-flex items-center text-sm font-semibold text-gray-600 hover:text-gray-900 hover:bg-gray-100 px-2.5 py-1.5 rounded-lg transition-colors"
+                title="Back to Contract Management"
+              >
+                <ArrowLeft size={16} className="mr-1" />
+                Back
+              </button>
+              <div className="flex items-center space-x-2 text-sm text-gray-500">
               <button onClick={() => onViewChange('contractManagement')} className="hover:text-[#2b88f0] transition-colors">Contract Management</button>
               <span>/</span>
               <span className="text-gray-900 font-semibold">
                 {selectedContract ? selectedContract.title : 'No contract selected'}
               </span>
+              </div>
             </div>
             <h1 className="text-[32px] font-bold text-[#1e293b] tracking-tight">Contract Modification</h1>
           </div>
@@ -2040,7 +2020,7 @@ function ContractModification({
           )}
 
           {/* Version History */}
-          <div className="bg-white rounded-xl border border-gray-100 shadow-[0_2px_10px_rgb(0,0,0,0.02)] p-6">
+          <div className="bg-white rounded-xl border border-gray-100 shadow-[0_2px_10px_rgb(0,0,0,0.02)] p-6 max-h-[420px] overflow-y-auto">
             <div className="flex items-center space-x-2 mb-6">
               <History size={20} className="text-gray-400" />
               <h2 className="font-bold text-[#1e293b]">Version History</h2>
@@ -2098,46 +2078,10 @@ function ContractModification({
 
         </div>
 
-        {/* Right Column: Terms & AI Chat */}
+        {/* Right Column: AI Chat */}
         <div className="space-y-8 flex flex-col">
-          
-          {/* Current Terms (from contract file / DB) */}
-          <div className="bg-white rounded-xl border border-gray-100 shadow-[0_2px_10px_rgb(0,0,0,0.02)] p-6">
-            <h2 className="font-bold text-[#1e293b] mb-4 flex items-center">
-              <CheckCircle size={18} className="mr-2 text-emerald-500" /> Current Terms
-            </h2>
-            <div className="space-y-4">
-              {terms ? (
-                <>
-                  <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg border border-gray-100">
-                    <div className="flex items-center text-sm text-gray-600">
-                      <DollarSign size={16} className="mr-2 text-gray-400" /> Salary
-                    </div>
-                    <div className="font-semibold text-gray-900">{terms.salary_formatted}</div>
-                  </div>
-                  <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg border border-gray-100">
-                    <div className="flex items-center text-sm text-gray-600">
-                      <Calendar size={16} className="mr-2 text-gray-400" /> End Date
-                    </div>
-                    <div className="font-semibold text-gray-900">{terms.end_date}</div>
-                  </div>
-                  <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg border border-gray-100">
-                    <div className="flex items-center text-sm text-gray-600">
-                      <Briefcase size={16} className="mr-2 text-gray-400" /> Role
-                    </div>
-                    <div className="font-semibold text-gray-900 text-right">{terms.role}</div>
-                  </div>
-                </>
-              ) : selectedContract ? (
-                <div className="text-sm text-gray-500 py-2">Loading terms…</div>
-              ) : (
-                <div className="text-sm text-gray-500 py-2">Select a contract to see terms.</div>
-              )}
-            </div>
-          </div>
-
           {/* AI Modification Chat */}
-          <div className="bg-white rounded-xl border border-gray-100 shadow-[0_2px_10px_rgb(0,0,0,0.02)] flex flex-col flex-1 min-h-[400px]">
+          <div className="bg-white rounded-xl border border-gray-100 shadow-[0_2px_10px_rgb(0,0,0,0.02)] flex flex-col h-[800px]">
             <div className="px-6 py-4 border-b border-gray-100 bg-gradient-to-r from-blue-50 to-indigo-50/50 rounded-t-xl">
               <div className="flex items-center space-x-2">
                 <div className="bg-[#2b88f0] p-1.5 rounded-md text-white">
@@ -2176,13 +2120,21 @@ function ContractModification({
                         <p className="text-xs font-semibold text-gray-500 mb-2">Suggested changes:</p>
                         <div className="bg-gray-50 rounded-lg p-2 space-y-1 text-xs">
                           {m.suggestedChanges.salary_cents != null && (
-                            <div>Salary: {((Number(m.suggestedChanges.salary_cents) / 100)).toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                            <div>
+                              Salary:&nbsp;
+                              {((Number(m.suggestedChanges.salary_cents) / 100)).toLocaleString('en-US', {
+                                minimumFractionDigits: 2,
+                              })}
+                            </div>
                           )}
                           {m.suggestedChanges.end_date != null && (
                             <div>End date: {String(m.suggestedChanges.end_date)}</div>
                           )}
                           {m.suggestedChanges.position != null && (
                             <div>Role: {String(m.suggestedChanges.position)}</div>
+                          )}
+                          {m.suggestedChanges.body_text != null && (
+                            <div>Contract text: body of the contract will be updated as described above.</div>
                           )}
                         </div>
                       </div>
@@ -2280,11 +2232,15 @@ function ContractDistribute({
   const [sendingToEmployee, setSendingToEmployee] = useState(false);
   const [sendToEmployeeResult, setSendToEmployeeResult] = useState<{ ok: boolean; error?: string } | null>(null);
 
-  type RecipientEmployee = { user_id: string; full_name: string; email: string };
-  type RecipientSignatory = { signatory_id: string; user_id: string; order_index: number; full_name: string; email: string };
+  type RecipientEmployee = { user_id: string; full_name: string; email: string; position?: string | null };
+  type RecipientSignatory = { signatory_id: string; user_id: string; order_index: number; full_name: string; email: string; position?: string | null };
   const [recipients, setRecipients] = useState<{ employee: RecipientEmployee | null; signatories: RecipientSignatory[] } | null>(null);
-  const [editRecipient, setEditRecipient] = useState<{ type: 'employee' | 'signatory'; user_id: string; signatory_id?: string; full_name: string; email: string } | null>(null);
-  const [addSignatory, setAddSignatory] = useState<{ full_name: string; email: string }>({ full_name: '', email: '' });
+  const [editRecipient, setEditRecipient] = useState<{ type: 'employee' | 'signatory'; user_id: string; signatory_id?: string; full_name: string; email: string; position?: string | null } | null>(null);
+  const [addSignatory, setAddSignatory] = useState<{ full_name: string; email: string; position: string }>({
+    full_name: '',
+    email: '',
+    position: '',
+  });
   const [adding, setAdding] = useState(false);
   const [recipientError, setRecipientError] = useState<string | null>(null);
 
@@ -2297,11 +2253,18 @@ function ContractDistribute({
       setRecipients(null);
       return;
     }
+    setRecipientError(null);
     try {
       const r = await fetch(toApiUrl(`/api/contracts/${selectedContract.id}/recipients`));
-      if (r.ok) setRecipients(await r.json());
-      else setRecipients({ employee: null, signatories: [] });
+      if (r.ok) {
+        const data = await r.json();
+        setRecipients(data);
+      } else {
+        setRecipientError('Failed to load recipients. Click Refresh to try again.');
+        setRecipients(null);
+      }
     } catch {
+      setRecipientError('Failed to load recipients. Click Refresh to try again.');
       setRecipients(null);
     }
   }, [selectedContract?.id]);
@@ -2344,7 +2307,11 @@ function ContractDistribute({
       const r = await fetch(toApiUrl(`/api/users/${editRecipient.user_id}`), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ full_name: editRecipient.full_name, email: editRecipient.email }),
+        body: JSON.stringify({
+          full_name: editRecipient.full_name,
+          email: editRecipient.email,
+          position: editRecipient.position,
+        }),
       });
       if (r.ok) {
         setEditRecipient(null);
@@ -2379,17 +2346,25 @@ function ContractDistribute({
 
   const addSignatorySubmit = async () => {
     if (!selectedContract?.id || !addSignatory.email.trim()) return;
+    if (recipients?.signatories && recipients.signatories.length >= 5) {
+      setRecipientError('You can only add up to 5 signatories for a contract.');
+      return;
+    }
     setRecipientError(null);
     setAdding(true);
     try {
       const r = await fetch(toApiUrl(`/api/contracts/${selectedContract.id}/signatories`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: addSignatory.email.trim(), full_name: addSignatory.full_name.trim() || 'Signatory' }),
+        body: JSON.stringify({
+          email: addSignatory.email.trim(),
+          full_name: addSignatory.full_name.trim() || 'Signatory',
+          position: addSignatory.position.trim() || undefined,
+        }),
       });
       const d = await r.json();
       if (d.ok) {
-        setAddSignatory({ full_name: '', email: '' });
+        setAddSignatory({ full_name: '', email: '', position: '' });
         fetchRecipients();
       } else setRecipientError(d.error || 'Failed to add');
     } catch (e) {
@@ -2490,7 +2465,7 @@ function ContractDistribute({
           <p className="text-gray-500">Review recipients and finalize the message before sending the employment contract for signature.</p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 w-full">
           
           {/* Left Column */}
           <div className="lg:col-span-2 space-y-8">
@@ -2529,6 +2504,9 @@ function ContractDistribute({
               {recipientError && (
                 <div className="px-6 py-2 bg-red-50 text-red-700 text-sm">{recipientError}</div>
               )}
+              <p className="px-6 py-2 text-sm text-gray-500">
+                Employee and Signatory 1 & 2 name, title, and email are shown below and can be edited.
+              </p>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
@@ -2540,12 +2518,29 @@ function ContractDistribute({
                     </tr>
                   </thead>
                   <tbody>
-                    {recipients?.employee && (
+                    {/* Employee row: always show when recipients loaded (real data or placeholder) */}
+                    {recipients && (
                       <tr className="border-b border-gray-50">
                         <td className="py-4 px-6">
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold bg-blue-50 text-[#2b88f0]">Employee</span>
+                          <div className="flex flex-col space-y-1">
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold bg-blue-50 text-[#2b88f0]">Employee</span>
+                            {recipients.employee
+                              ? (editRecipient?.type === 'employee' && editRecipient.user_id === recipients.employee.user_id ? (
+                                  <input
+                                    placeholder="Position / Title"
+                                    value={editRecipient.position ?? ''}
+                                    onChange={(e) => setEditRecipient((p) => (p ? { ...p, position: e.target.value } : null))}
+                                    className="w-full px-2 py-1 text-xs border border-gray-200 rounded"
+                                  />
+                                ) : (
+                                  <span className="text-[11px] text-gray-500">
+                                    {recipients.employee.position && String(recipients.employee.position).trim() ? recipients.employee.position : 'Add position'}
+                                  </span>
+                                ))
+                              : <span className="text-[11px] text-gray-400">—</span>}
+                          </div>
                         </td>
-                        {editRecipient?.type === 'employee' && editRecipient.user_id === recipients.employee.user_id ? (
+                        {recipients.employee ? (editRecipient?.type === 'employee' && editRecipient.user_id === recipients.employee.user_id ? (
                           <>
                             <td className="py-2 px-6">
                               <input
@@ -2593,6 +2588,7 @@ function ContractDistribute({
                                     user_id: recipients.employee!.user_id,
                                     full_name: recipients.employee!.full_name,
                                     email: recipients.employee!.email,
+                                    position: recipients.employee!.position ?? '',
                                   })
                                 }
                                 className="inline-flex items-center text-gray-500 hover:text-[#2b88f0] text-xs"
@@ -2601,75 +2597,137 @@ function ContractDistribute({
                                 <Pencil size={12} className="mr-1" />
                                 Edit
                               </button>
-                              <button
-                                type="button"
-                                onClick={deleteEmployeeRecipient}
-                                className="inline-flex items-center text-red-500 hover:text-red-600 text-xs"
-                                title="Delete employee"
-                              >
-                                <Trash2 size={12} className="mr-1" />
-                                Delete
-                              </button>
+                              {/* Employee cannot be deleted from Recipient List */}                              
+                            </td>
+                          </>
+                        )) : (
+                          <>
+                            <td className="py-4 px-6 text-sm text-gray-400">—</td>
+                            <td className="py-4 px-6 text-sm text-gray-400">—</td>
+                            <td className="py-4 px-6 text-right">
+                              <span className="text-xs text-gray-400">No employee assigned</span>
+                              <button type="button" onClick={() => fetchRecipients()} className="ml-2 text-xs text-[#2b88f0] hover:underline">Refresh</button>
                             </td>
                           </>
                         )}
                       </tr>
                     )}
-                    {recipients?.signatories?.map((s, idx) => (
-                      <tr key={s.signatory_id} className="border-b border-gray-50">
-                        <td className="py-4 px-6">
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold bg-gray-100 text-gray-600">Signatory {idx + 1}</span>
-                        </td>
-                        {editRecipient?.type === 'signatory' && editRecipient.signatory_id === s.signatory_id ? (
-                          <>
-                            <td className="py-2 px-6">
-                              <input
-                                value={editRecipient.full_name}
-                                onChange={(e) => setEditRecipient((p) => (p ? { ...p, full_name: e.target.value } : null))}
-                                className="w-full px-2 py-1 text-sm border border-gray-200 rounded"
-                              />
+                    {/* Signatory 1, 2, then 3–5: always show rows 1 & 2 (real or placeholder) */}
+                    {recipients && (() => {
+                      const sigs = recipients.signatories ?? [];
+                      const s1 = sigs.find((s) => s.order_index === 1);
+                      const s2 = sigs.find((s) => s.order_index === 2);
+                      const rest = sigs.filter((s) => s.order_index > 2);
+                      const rows: { type: 'real'; s: RecipientSignatory } | { type: 'placeholder'; order: number }[] = [
+                        s1 ? { type: 'real', s: s1 } : { type: 'placeholder', order: 1 },
+                        s2 ? { type: 'real', s: s2 } : { type: 'placeholder', order: 2 },
+                        ...rest.map((s) => ({ type: 'real' as const, s })),
+                      ];
+                      return rows.map((row) =>
+                        row.type === 'placeholder' ? (
+                          <tr key={`ph-${row.order}`} className="border-b border-gray-50 bg-gray-50/30">
+                            <td className="py-3 px-6">
+                              <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold bg-gray-100 text-gray-500">Signatory {row.order}</span>
+                              <span className="block text-[11px] text-gray-400 mt-0.5">Generate signatory link to add</span>
                             </td>
-                            <td className="py-2 px-6">
-                              <input
-                                value={editRecipient.email}
-                                onChange={(e) => setEditRecipient((p) => (p ? { ...p, email: e.target.value } : null))}
-                                className="w-full px-2 py-1 text-sm border border-gray-200 rounded"
-                              />
+                            <td className="py-3 px-6 text-sm text-gray-400">—</td>
+                            <td className="py-3 px-6 text-sm text-gray-400">—</td>
+                            <td className="py-3 px-6 text-right">
+                              <button type="button" onClick={() => { sendToSignatories(); fetchRecipients(); }} className="text-xs text-[#2b88f0] hover:underline">Generate link</button>
                             </td>
-                            <td className="py-2 px-6 text-right">
-                              <button type="button" onClick={saveEditRecipient} className="text-[#2b88f0] text-xs font-semibold mr-2">Save</button>
-                              <button type="button" onClick={() => setEditRecipient(null)} className="text-gray-500 text-xs mr-2">Cancel</button>
-                            </td>
-                          </>
+                          </tr>
                         ) : (
-                          <>
-                            <td className="py-4 px-6 font-semibold text-sm text-gray-900">{s.full_name}</td>
-                            <td className="py-4 px-6 text-sm text-gray-500">{s.email}</td>
-                            <td className="py-4 px-6 text-right">
-                              <button
-                                type="button"
-                                onClick={() => setEditRecipient({ type: 'signatory', user_id: s.user_id, signatory_id: s.signatory_id, full_name: s.full_name, email: s.email })}
-                                className="text-gray-500 hover:text-[#2b88f0] p-1 mr-1"
-                                title="Edit"
-                              >
-                                <Pencil size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => deleteSignatory(s.signatory_id)}
-                                className="text-gray-500 hover:text-red-600 p-1"
-                                title="Delete"
-                              >
-                                <Trash2 size={14} />
-                              </button>
+                          <tr key={row.s.signatory_id} className="border-b border-gray-50">
+                            <td className="py-4 px-6">
+                              <div className="flex flex-col space-y-1">
+                                <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold bg-gray-100 text-gray-600">
+                                  Signatory {row.s.order_index}
+                                </span>
+                                {editRecipient?.type === 'signatory' && editRecipient.signatory_id === row.s.signatory_id ? (
+                                  <input
+                                    placeholder="Position / Role"
+                                    value={editRecipient.position ?? ''}
+                                    onChange={(e) =>
+                                      setEditRecipient((p) => (p ? { ...p, position: e.target.value } : null))
+                                    }
+                                    className="w-full px-2 py-1 text-xs border border-gray-200 rounded"
+                                  />
+                                ) : (
+                                  <span className="text-[11px] text-gray-500">
+                                    {row.s.position && row.s.position.trim() ? row.s.position : 'Add position'}
+                                  </span>
+                                )}
+                              </div>
                             </td>
-                          </>
-                        )}
-                      </tr>
-                    ))}
+                            {editRecipient?.type === 'signatory' && editRecipient.signatory_id === row.s.signatory_id ? (
+                              <>
+                                <td className="py-2 px-6">
+                                  <input
+                                    value={editRecipient.full_name}
+                                    onChange={(e) =>
+                                      setEditRecipient((p) => (p ? { ...p, full_name: e.target.value } : null))
+                                    }
+                                    className="w-full px-2 py-1 text-sm border border-gray-200 rounded"
+                                  />
+                                </td>
+                                <td className="py-2 px-6">
+                                  <input
+                                    value={editRecipient.email}
+                                    onChange={(e) =>
+                                      setEditRecipient((p) => (p ? { ...p, email: e.target.value } : null))
+                                    }
+                                    className="w-full px-2 py-1 text-sm border border-gray-200 rounded"
+                                  />
+                                </td>
+                                <td className="py-2 px-6 text-right">
+                                  <button type="button" onClick={saveEditRecipient} className="text-[#2b88f0] text-xs font-semibold mr-2">Save</button>
+                                  <button type="button" onClick={() => setEditRecipient(null)} className="text-gray-500 text-xs mr-2">Cancel</button>
+                                </td>
+                              </>
+                            ) : (
+                              <>
+                                <td className="py-4 px-6 font-semibold text-sm text-gray-900">{row.s.full_name}</td>
+                                <td className="py-4 px-6 text-sm text-gray-500">{row.s.email}</td>
+                                <td className="py-4 px-6 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEditRecipient({
+                                        type: 'signatory',
+                                        user_id: row.s.user_id,
+                                        signatory_id: row.s.signatory_id,
+                                        full_name: row.s.full_name,
+                                        email: row.s.email,
+                                        position: row.s.position ?? '',
+                                      })
+                                    }
+                                    className="text-gray-500 hover:text-[#2b88f0] p-1 mr-1"
+                                    title="Edit"
+                                  >
+                                    <Pencil size={14} />
+                                  </button>
+                                  {row.s.order_index !== 1 && row.s.order_index !== 2 && (
+                                    <button type="button" onClick={() => deleteSignatory(row.s.signatory_id)} className="text-gray-500 hover:text-red-600 p-1" title="Delete">
+                                      <Trash2 size={14} />
+                                    </button>
+                                  )}
+                                </td>
+                              </>
+                            )}
+                          </tr>
+                        )
+                      );
+                    })()}
                     {/* Add Signatory row */}
                     <tr className="border-b border-gray-50 bg-gray-50/50">
-                      <td className="py-3 px-6 text-[11px] font-bold text-gray-400">Add</td>
+                      <td className="py-2 px-6">
+                        <input
+                          placeholder="Position / Title"
+                          value={addSignatory.position}
+                          onChange={(e) => setAddSignatory((p) => ({ ...p, position: e.target.value }))}
+                          className="w-full px-3 py-1.5 text-sm border border-gray-200 rounded-lg"
+                        />
+                      </td>
                       <td className="py-2 px-6">
                         <input
                           placeholder="Name"
@@ -2702,10 +2760,21 @@ function ContractDistribute({
                 </table>
               </div>
               {!recipients && selectedContract && (
-                <div className="px-6 py-4 text-sm text-gray-500">Loading recipients…</div>
+                <div className="px-6 py-4 text-sm text-gray-500">
+                  {recipientError ? (
+                    <>
+                      {recipientError}{' '}
+                      <button type="button" onClick={() => fetchRecipients()} className="text-[#2b88f0] hover:underline font-medium">
+                        Refresh
+                      </button>
+                    </>
+                  ) : (
+                    'Loading recipients…'
+                  )}
+                </div>
               )}
               {recipients && !recipients.employee && !(recipients.signatories?.length) && (
-                <div className="px-6 py-4 text-sm text-gray-500">No recipients yet. Generate signatory link to add signatories, or add manually above.</div>
+                <div className="px-6 py-3 text-sm text-gray-500">To fill the list: ensure the contract has an employee, then click <strong>Generate signatory link</strong> to add Signatory 1 & 2 (or add them manually above).</div>
               )}
             </div>
 
@@ -2734,11 +2803,7 @@ function ContractDistribute({
               <div className="p-6 space-y-6">
                 {emailPreviewTab === 'signatory' ? (
                   <>
-                    <div>
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[10px] font-bold bg-gray-100 text-gray-600 uppercase tracking-wider mb-4">
-                        Recipient: Signatories (3)
-                      </span>
-                    </div>
+                    <div />
                     <div className="space-y-2">
                       <label className="block text-sm font-semibold text-gray-700">Subject Line</label>
                       <input
@@ -2819,19 +2884,7 @@ function ContractDistribute({
           </div>
 
           {/* Right Column */}
-          <div className="space-y-6">
-            {/* Security Note */}
-            <div className="bg-[#f0f7ff] rounded-xl border border-[#dbeafe] p-5">
-              <div className="flex items-center space-x-2 mb-2">
-                <Shield size={16} className="text-[#2b88f0]" />
-                <h3 className="text-xs font-bold text-[#2b88f0] uppercase tracking-wider">Security Note</h3>
-              </div>
-              <p className="text-xs text-gray-600 leading-relaxed">
-                All contracts are sent via encrypted channels. Recipients will need to verify their identity before signing.
-              </p>
-            </div>
-
-          </div>
+          <div className="space-y-6" />
 
         </div>
 
@@ -2942,7 +2995,10 @@ function EmployeeApproval({ onViewChange, contractId }: { onViewChange: (view: V
     setApproving(true);
     try {
       const r = await fetch(toApiUrl(`/api/contracts/${contractId}/employee-approve`), { method: 'PATCH' });
-      if (r.ok) fetchView();
+      if (r.ok) {
+        fetchView();
+        setPdfRefreshKey((k) => k + 1);
+      }
     } catch (_) {}
     setApproving(false);
   };
@@ -2952,7 +3008,10 @@ function EmployeeApproval({ onViewChange, contractId }: { onViewChange: (view: V
     setRejecting(true);
     try {
       const r = await fetch(toApiUrl(`/api/contracts/${contractId}/employee-reject`), { method: 'PATCH' });
-      if (r.ok) fetchView();
+      if (r.ok) {
+        fetchView();
+        setPdfRefreshKey((k) => k + 1);
+      }
     } catch (_) {}
     setRejecting(false);
   };
@@ -3011,37 +3070,6 @@ function EmployeeApproval({ onViewChange, contractId }: { onViewChange: (view: V
           </div>
 
           <div className="lg:col-span-4 space-y-6">
-            {view?.contract && (
-              <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-                <div className="flex items-center space-x-2 mb-6">
-                  <Info size={14} className="text-[#2b88f0]" />
-                  <h2 className="text-lg font-bold text-[#1e293b]">Contract Summary</h2>
-                </div>
-                <div className="space-y-4">
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-gray-500">Employee</span>
-                    <span className="text-sm font-bold text-gray-900">{view.contract.employee_name}</span>
-                  </div>
-                  {view.contract.position && (
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm text-gray-500">Role</span>
-                      <span className="text-sm font-bold text-gray-900 text-right">{view.contract.position}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-gray-500">Salary</span>
-                    <span className="text-sm font-bold text-[#2b88f0]">{view.contract.salary_formatted}</span>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-gray-500">Start / End</span>
-                    <span className="text-sm font-bold text-gray-900">
-                      {view.contract.start_date} – {view.contract.end_date}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-6">
               {view?.contract?.status === 'approved' ? (
                 <div className="text-center py-6">
@@ -3359,27 +3387,6 @@ function SignatoryApproval({
           <div className="lg:col-span-4 space-y-6">
             {view && (
               <>
-                <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-                  <div className="flex items-center space-x-2 mb-6">
-                    <Info size={14} className="text-[#2b88f0]" />
-                    <h2 className="text-lg font-bold text-[#1e293b]">Contract Summary</h2>
-                  </div>
-                  <div className="space-y-4">
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm text-gray-500">Employee</span>
-                      <span className="text-sm font-bold text-gray-900">{view.contract.employee_name}</span>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm text-gray-500">Salary</span>
-                      <span className="text-sm font-bold text-[#2b88f0]">{view.contract.salary_formatted}</span>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm text-gray-500">Start / End</span>
-                      <span className="text-sm font-bold text-gray-900">{view.contract.start_date} – {view.contract.end_date}</span>
-                    </div>
-                  </div>
-                </div>
-
                 <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
                   <div className="flex items-center space-x-2 mb-6">
                     <CheckCircle size={20} className="text-[#2b88f0]" />

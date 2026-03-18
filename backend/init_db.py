@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS contracts (
   start_date DATE NOT NULL,
   end_date DATE NOT NULL,
   salary_cents INT NOT NULL,
-  currency CHAR(3) NOT NULL DEFAULT 'USD',
+  currency CHAR(3) NOT NULL DEFAULT 'PHP',
   status ENUM(
     'draft',
     'pending_employee',
@@ -184,6 +184,10 @@ def main():
             "ALTER TABLE contracts ADD COLUMN employee_signature_data LONGTEXT NULL",
             "ALTER TABLE contracts ADD COLUMN employee_signed_at DATETIME NULL",
             "ALTER TABLE contracts ADD COLUMN body_text TEXT NULL",
+            "ALTER TABLE signatories ADD COLUMN display_name VARCHAR(255) NULL",
+            "ALTER TABLE signatories ADD COLUMN display_position VARCHAR(255) NULL",
+            "ALTER TABLE signatories ADD COLUMN display_email VARCHAR(255) NULL",
+            "ALTER TABLE contracts ALTER COLUMN currency SET DEFAULT 'PHP'",
         ]:
             try:
                 with conn.cursor() as cur:
